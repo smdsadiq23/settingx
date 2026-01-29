@@ -1,0 +1,133 @@
+{
+ "actions": [],
+ "creation": "2026-01-13 10:51:47.419901",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "rule_identifier",
+  "from_field",
+  "to_doctype",
+  "field_name",
+  "update_field_name",
+  "link_field_type",
+  "link_value_source",
+  "use_parent_value",
+  "parent_doctype",
+  "is_child_to_child",
+  "target_child_row_link_field",
+  "enabled"
+ ],
+ "fields": [
+  {
+   "description": "Descriptive name for this rule (auto-generated)",
+   "fieldname": "rule_identifier",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Rule Identifier",
+   "unique": 1
+  },
+  {
+   "description": "Field name in source doctype that triggers the update",
+   "fieldname": "from_field",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "From Field",
+   "reqd": 1
+  },
+  {
+   "description": "Target doctype (parent or child)",
+   "fieldname": "to_doctype",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "To DocType",
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "description": "Link field in target doctype that connects to the source",
+   "fieldname": "field_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Link Field Name",
+   "reqd": 1
+  },
+  {
+   "description": "Field in target doctype that should be updated",
+   "fieldname": "update_field_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Update Field Name",
+   "reqd": 1
+  },
+  {
+   "default": "Direct",
+   "description": "How to determine the link value:\n- Direct: Use source document name\n- Parent Reference: Use source.parent (for child sources)\n- Custom Field: Use value from another field",
+   "fieldname": "link_field_type",
+   "fieldtype": "Select",
+   "label": "Link Field Type",
+   "options": "Direct\nParent Reference\nCustom Field"
+  },
+  {
+   "depends_on": "eval:doc.link_field_type === 'Custom Field'",
+   "description": "When Link Field Type is 'Custom Field', specify which field in source document contains the link value",
+   "fieldname": "link_value_source",
+   "fieldtype": "Data",
+   "label": "Link Value Source Field"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:!doc.is_child_to_child",
+   "description": "Use source.parent as link value (alternative to Parent Reference type)",
+   "fieldname": "use_parent_value",
+   "fieldtype": "Check",
+   "label": "Use Parent Value"
+  },
+  {
+   "depends_on": "eval:doc.is_child_to_child || false",
+   "description": "When target is a child table, specify its parent doctype (optional - will auto-detect if not set)",
+   "fieldname": "parent_doctype",
+   "fieldtype": "Link",
+   "label": "Parent DocType",
+   "options": "DocType"
+  },
+  {
+   "default": "0",
+   "description": "Enable this only when source and target are both child doctypes",
+   "fieldname": "is_child_to_child",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Child to Child Sync"
+  },
+  {
+   "depends_on": "eval:doc.is_child_to_child",
+   "description": "Link field in target child doctype that stores the source child row name (e.g. sales_order_item)",
+   "fieldname": "target_child_row_link_field",
+   "fieldtype": "Data",
+   "label": "Target Child Row Link Field"
+  },
+  {
+   "default": "1",
+   "description": "Disable this rule without deleting it",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-01-27 16:45:43.737754",
+ "modified_by": "Administrator",
+ "module": "SettingX",
+ "name": "Downstream Field Update Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
