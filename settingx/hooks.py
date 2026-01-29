@@ -151,19 +151,16 @@ doc_events = {
         "on_update": "settingx.utils.downstream_sync.universal_on_update",
         "on_update_after_submit": "settingx.utils.downstream_sync.universal_on_update_after_submit"
     },
-    
     "Downstream Field Update Item": {
         "before_insert": "settingx.utils.downstream_sync.set_downstream_item_name",
         "before_save": "settingx.utils.downstream_sync.before_save_downstream_item",
         "validate": "settingx.utils.downstream_sync.validate_downstream_item",
     },
-    
     "Downstream Field Update Match": {
         "before_insert": "settingx.utils.downstream_sync.set_downstream_match_name",
         "before_save": "settingx.utils.downstream_sync.before_save_downstream_match",
         "validate": "settingx.utils.downstream_sync.validate_downstream_match",
     },
-    
     "Downstream Field Updates": {
         "before_save": [
             "settingx.utils.downstream_sync.assign_child_names",

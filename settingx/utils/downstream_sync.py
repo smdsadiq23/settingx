@@ -673,7 +673,10 @@ def should_skip(doc):
         skip_reason = "is_new"
     
     if skip:
-        SafeLogger.log(f"Skipping sync for {doc.doctype} {doc.name}: {skip_reason}")
+        # Only log during development for debugging
+        if frappe.conf.developer_mode:
+            SafeLogger.log(f"Skipping sync for {doc.doctype} {doc.name}: {skip_reason}")
+        return skip
     
     return skip
 
