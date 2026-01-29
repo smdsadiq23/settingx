@@ -1,0 +1,74 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-01-13 10:50:14.784591",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "document_type",
+  "section_break_1",
+  "downstream_document_update_items",
+  "section_break_2",
+  "downstream_field_update_match"
+ ],
+ "fields": [
+  {
+   "fieldname": "document_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Doctype",
+   "options": "DocType",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "section_break_1",
+   "fieldtype": "Section Break",
+   "label": "Downstream Update Rules"
+  },
+  {
+   "fieldname": "downstream_document_update_items",
+   "fieldtype": "Table",
+   "label": "Downstream Update Items",
+   "options": "Downstream Field Update Item"
+  },
+  {
+   "fieldname": "section_break_2",
+   "fieldtype": "Section Break",
+   "label": "Matching Rules (for Child-to-Child)"
+  },
+  {
+   "fieldname": "downstream_field_update_match",
+   "fieldtype": "Table",
+   "label": "Downstream Field Update Match",
+   "options": "Downstream Field Update Match"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-01-27 16:47:02.080648",
+ "modified_by": "Administrator",
+ "module": "SettingX",
+ "name": "Downstream Field Updates",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
