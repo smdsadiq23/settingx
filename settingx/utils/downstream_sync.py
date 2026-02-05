@@ -278,8 +278,8 @@ class SafeLogger:
             except:
                 log_message += f"\nData: <unserializable>"
         
-        # 1. Print to console (ALWAYS SAFE)
-        print(log_message)
+        # # 1. Print to console (ALWAYS SAFE)
+        # print(log_message)
         
         # 2. Write to file (for persistent logging)
         try:
@@ -322,8 +322,8 @@ class SafeLogger:
         log_message += f"Exception: {str(exc)}\n"
         log_message += f"Traceback:\n{exc_info}"
         
-        # Console
-        print(log_message)
+        # # Console
+        # print(log_message)
         
         # File
         SafeLogger.write_to_file(log_message)
@@ -356,8 +356,8 @@ class SafeLogger:
         # Create final log message
         log_message = f"[DOWNSTREAM SYNC] {summary}{details}"
         
-        # Print to console
-        print(log_message)
+        # # Print to console
+        # print(log_message)
         
         # Write to file
         SafeLogger.write_to_file(log_message)
