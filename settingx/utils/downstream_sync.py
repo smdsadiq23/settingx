@@ -1,4 +1,3 @@
-# downstream_sync.py
 import frappe
 from frappe.utils import cstr, now, get_datetime
 import json
@@ -7,412 +6,135 @@ import traceback
 from frappe.model.naming import make_autoname
 
 # ---------------------------------------------------------
-# CHILD TABLE ROW NAMING SERIES - MUST COME FIRST
+# CHILD TABLE ROW NAMING SERIES - FINAL CORRECTED VERSION
 # ---------------------------------------------------------
 
-def set_downstream_item_name(doc, method=None):
-    """
-    Set human-readable name for Downstream Field Update Item child rows
-    Format: DFI-001, DFI-002, etc. - Check across ALL documents
-    Also sets rule_identifier to the same value.
-    """
-    try:
-        if doc.doctype == "Downstream Field Update Item" and not doc.name:
-            # Find the next available DFI number across ALL documents
-            used_numbers = []
-            
-            # Get all existing DFI names from the ENTIRE database
-            existing_dfi_names = frappe.get_all(
-                "Downstream Field Update Item",
-                filters={"name": ["like", "DFI-%"]},
-                pluck="name"
-            )
-            
-            # Extract numbers from all existing DFI names
-            for name in existing_dfi_names:
-                try:
-                    if name.startswith("DFI-"):
-                        num_part = name.split("-")[1]
-                        if num_part.isdigit():
-                            used_numbers.append(int(num_part))
-                except:
-                    pass
-            
-            # Find the next available number
-            if not used_numbers:
-                next_number = 1
-            else:
-                next_number = max(used_numbers) + 1
-            
-            # Keep incrementing until we find an unused number
-            # This handles any gaps in the sequence
-            while True:
-                candidate_name = f"DFI-{next_number:03d}"
-                
-                # Check if this name already exists in the database
-                exists = frappe.db.exists("Downstream Field Update Item", candidate_name)
-                
-                if not exists:
-                    # Found an available name
-                    doc.name = candidate_name
-                    
-                    # IMPORTANT: Also set the rule_identifier field
-                    if not doc.rule_identifier:
-                        doc.rule_identifier = candidate_name
-                    
-                    SafeLogger.log(f"Generated child item name: {doc.name}, Rule Identifier: {doc.rule_identifier}")
-                    break
-                
-                # If name exists, try next number
-                next_number += 1
-    
-    except Exception as e:
-        SafeLogger.log_exception(f"Error setting child item name", e)
 
 
-def set_downstream_match_name(doc, method=None):
+def set_downstream_match_name_on_insert(doc, method=None):
     """
     Set human-readable name for Downstream Field Update Match child rows
-    Format: MAT-001, MAT-002, etc. - Check across ALL documents
+    ONLY PLACE WHERE MAT NAMES ARE GENERATED
+    RUNS ON before_insert ONLY (exactly once per new record)
     """
     try:
-        if doc.doctype == "Downstream Field Update Match" and not doc.name:
-            # Find the next available MAT number across ALL documents
-            used_numbers = []
-            
-            # Get all existing MAT names from the ENTIRE database
-            existing_mat_names = frappe.get_all(
-                "Downstream Field Update Match",
-                filters={"name": ["like", "MAT-%"]},
-                pluck="name"
-            )
-            
-            # Extract numbers from all existing MAT names
-            for name in existing_mat_names:
-                try:
-                    if name.startswith("MAT-"):
-                        num_part = name.split("-")[1]
-                        if num_part.isdigit():
-                            used_numbers.append(int(num_part))
-                except:
-                    pass
-            
-            # Find the next available number
-            if not used_numbers:
-                next_number = 1
-            else:
-                next_number = max(used_numbers) + 1
-            
-            # Keep incrementing until we find an unused number
-            while True:
-                candidate_name = f"MAT-{next_number:03d}"
-                
-                # Check if this name already exists in the database
-                exists = frappe.db.exists("Downstream Field Update Match", candidate_name)
-                
-                if not exists:
-                    # Found an available name
-                    doc.name = candidate_name
-                    SafeLogger.log(f"Generated match name: {doc.name}")
-                    break
-                
-                # If name exists, try next number
-                next_number += 1
+        if doc.doctype == "Downstream Field Update Match":
+            # Always set name for new records
+            doc.name = make_autoname("MAT-.#####")
+            SafeLogger.log(f"Generated MAT name on INSERT: {doc.name}")
     
     except Exception as e:
-        SafeLogger.log_exception(f"Error setting match name", e)
+        SafeLogger.log_exception(f"Error setting match name on insert", e)
 
 
-def assign_child_names(doc, method=None):
+def assign_child_names_on_insert(doc, method=None):
     """
-    Assign naming series to all child rows when parent is saved
-    This ensures existing child rows also get proper names
-    Uses database-wide unique numbering
+    Validates and syncs identifiers for child rows when parent is first saved
+    DOES NOT GENERATE NAMES - only validates/syncs
     """
     try:
-        if doc.doctype == "Downstream Field Updates":
-            SafeLogger.log(f"Assigning names to child rows for {doc.name}")
+        if doc.doctype == "Downstream Field Updates" and doc.is_new():
+            SafeLogger.log(f"Validating child identifiers for NEW parent: {doc.name}")
             
-            # Get all existing DFI numbers from database
-            existing_dfi_items = frappe.get_all(
-                "Downstream Field Update Item",
-                filters={"name": ["like", "DFI-%"]},
-                pluck="name"
-            )
-            
-            # Extract existing DFI numbers
-            used_dfi_numbers = []
-            for name in existing_dfi_items:
-                try:
-                    if name.startswith("DFI-"):
-                        num_part = name.split("-")[1]
-                        if num_part.isdigit():
-                            used_dfi_numbers.append(int(num_part))
-                except:
-                    pass
-            
-            # Get current max DFI number
-            current_max_dfi = max(used_dfi_numbers) if used_dfi_numbers else 0
-            
-            # Process Downstream Field Update Items
+            # Sync rule_identifier with name for DFI items
             if hasattr(doc, 'downstream_document_update_items'):
-                item_counter = current_max_dfi + 1
                 for item in doc.downstream_document_update_items:
-                    if not item.name or not item.name.startswith("DFI-"):
-                        # Keep trying until we find an unused DFI number
-                        while True:
-                            new_name = f"DFI-{item_counter:03d}"
-                            
-                            # Check if this name already exists
-                            exists = frappe.db.exists("Downstream Field Update Item", new_name)
-                            
-                            if not exists:
-                                item.name = new_name
-                                
-                                # Also update rule_identifier to match
-                                if not item.rule_identifier:
-                                    item.rule_identifier = new_name
-                                elif not item.rule_identifier.startswith("DFI-"):
-                                    item.rule_identifier = new_name
-                                
-                                SafeLogger.log(f"Assigned name to item: {item.name}, Rule Identifier: {item.rule_identifier}")
-                                break
-                            
-                            # If exists, try next number
-                            item_counter += 1
-                    
-                    elif not item.rule_identifier or not item.rule_identifier.startswith("DFI-"):
+                    if item.name and item.name.startswith("DFI-"):
                         # Ensure rule_identifier matches the name
-                        if item.name.startswith("DFI-"):
+                        if not item.rule_identifier:
+                            item.rule_identifier = item.name
+                            SafeLogger.log(f"Set rule_identifier to match name: {item.rule_identifier}")
+                        elif item.rule_identifier != item.name:
                             item.rule_identifier = item.name
                             SafeLogger.log(f"Synchronized rule identifier: {item.rule_identifier}")
-                    
-                    item_counter += 1
             
-            # Get all existing MAT numbers from database
-            existing_mat_items = frappe.get_all(
-                "Downstream Field Update Match",
-                filters={"name": ["like", "MAT-%"]},
-                pluck="name"
-            )
-            
-            # Extract existing MAT numbers
-            used_mat_numbers = []
-            for name in existing_mat_items:
-                try:
-                    if name.startswith("MAT-"):
-                        num_part = name.split("-")[1]
-                        if num_part.isdigit():
-                            used_mat_numbers.append(int(num_part))
-                except:
-                    pass
-            
-            # Get current max MAT number
-            current_max_mat = max(used_mat_numbers) if used_mat_numbers else 0
-            
-            # Process Downstream Field Update Matches
-            if hasattr(doc, 'downstream_field_update_match'):
-                match_counter = current_max_mat + 1
-                for match in doc.downstream_field_update_match:
-                    if not match.name or not match.name.startswith("MAT-"):
-                        # Keep trying until we find an unused MAT number
-                        while True:
-                            new_name = f"MAT-{match_counter:03d}"
-                            
-                            # Check if this name already exists
-                            exists = frappe.db.exists("Downstream Field Update Match", new_name)
-                            
-                            if not exists:
-                                match.name = new_name
-                                SafeLogger.log(f"Assigned name to match: {match.name}")
-                                break
-                            
-                            # If exists, try next number
-                            match_counter += 1
-                    
-                    match_counter += 1
+            # No name generation for matches - handled by their own before_insert hook
     
     except Exception as e:
-        SafeLogger.log_exception(f"Error assigning child names", e)
+        SafeLogger.log_exception(f"Error validating child identifiers on insert", e)
 
 
-def renumber_child_items(doc, method=None):
+def fix_missing_child_names():
     """
-    Renumber child items sequentially when items are added/removed
-    Now handles database-wide unique numbering
+    MANUAL ADMIN FUNCTION ONLY - DO NOT USE IN HOOKS
+    Fix naming series for existing child records with hash names
+    Run this once during migration or maintenance
     """
+    if not frappe.conf.developer_mode:
+        frappe.throw("This operation is only allowed in developer mode for maintenance")
+    
     try:
-        if doc.doctype == "Downstream Field Updates":
-            # Re-fetch to get updated data
-            doc.reload()
-            
-            SafeLogger.log(f"Renumbering child items for {doc.name}")
-            
-            # Get all existing DFI names from database to avoid conflicts
-            all_existing_dfi = frappe.get_all(
-                "Downstream Field Update Item",
-                filters={"name": ["like", "DFI-%"]},
-                pluck="name"
-            )
-            
-            used_dfi_numbers = []
-            for name in all_existing_dfi:
-                try:
-                    if name.startswith("DFI-"):
-                        num_part = name.split("-")[1]
-                        if num_part.isdigit():
-                            used_dfi_numbers.append(int(num_part))
-                except:
-                    pass
-            
-            current_max_dfi = max(used_dfi_numbers) if used_dfi_numbers else 0
-            
-            # Renumber items sequentially
-            if hasattr(doc, 'downstream_document_update_items'):
-                item_counter = current_max_dfi + 1
-                for idx, item in enumerate(doc.downstream_document_update_items, 1):
-                    # Generate unique name that doesn't conflict with existing items
-                    while True:
-                        expected_name = f"DFI-{item_counter:03d}"
+        SafeLogger.log("Starting manual fix of existing child names...")
+        
+        # Fix Downstream Field Update Items
+        items = frappe.get_all(
+            "Downstream Field Update Item",
+            filters={"name": ["not like", "DFI-%"]},
+            fields=["name", "parent"]
+        )
+        
+        for item in items:
+            try:
+                # Generate a new atomic name
+                new_name = make_autoname("DFI-.#####")
+                
+                # Update in database - also update rule_identifier
+                frappe.db.sql("""
+                    UPDATE `tabDownstream Field Update Item`
+                    SET name = %s, rule_identifier = %s
+                    WHERE name = %s
+                """, (new_name, new_name, item.name))
+                
+                SafeLogger.log(f"Renamed {item.name} to {new_name}")
                         
-                        # Check if this name already exists elsewhere
-                        exists_elsewhere = False
-                        for existing_name in all_existing_dfi:
-                            if existing_name == expected_name and existing_name != item.name:
-                                exists_elsewhere = True
-                                break
+            except Exception as e:
+                SafeLogger.log_exception(f"Error fixing item {item.name}", e)
+        
+        # Fix Downstream Field Update Matches
+        matches = frappe.get_all(
+            "Downstream Field Update Match",
+            filters={"name": ["not like", "MAT-%"]},
+            fields=["name", "parent"]
+        )
+        
+        for match in matches:
+            try:
+                # Generate a new atomic name
+                new_name = make_autoname("MAT-.#####")
+                
+                # Update in database
+                frappe.db.sql("""
+                    UPDATE `tabDownstream Field Update Match`
+                    SET name = %s
+                    WHERE name = %s
+                """, (new_name, match.name))
+                
+                SafeLogger.log(f"Renamed {match.name} to {new_name}")
                         
-                        if not exists_elsewhere:
-                            break
-                        
-                        item_counter += 1
-                    
-                    if item.name != expected_name:
-                        SafeLogger.log(f"Renaming {item.name} to {expected_name}")
-                        
-                        # Update the database directly
-                        frappe.db.sql("""
-                            UPDATE `tabDownstream Field Update Item`
-                            SET name = %s, rule_identifier = %s
-                            WHERE name = %s
-                        """, (expected_name, expected_name, item.name))
-                    
-                    item_counter += 1
-            
-            # Get all existing MAT names from database
-            all_existing_mat = frappe.get_all(
-                "Downstream Field Update Match",
-                filters={"name": ["like", "MAT-%"]},
-                pluck="name"
-            )
-            
-            used_mat_numbers = []
-            for name in all_existing_mat:
-                try:
-                    if name.startswith("MAT-"):
-                        num_part = name.split("-")[1]
-                        if num_part.isdigit():
-                            used_mat_numbers.append(int(num_part))
-                except:
-                    pass
-            
-            current_max_mat = max(used_mat_numbers) if used_mat_numbers else 0
-            
-            # Renumber matches sequentially
-            if hasattr(doc, 'downstream_field_update_match'):
-                match_counter = current_max_mat + 1
-                for idx, match in enumerate(doc.downstream_field_update_match, 1):
-                    # Generate unique name that doesn't conflict with existing matches
-                    while True:
-                        expected_name = f"MAT-{match_counter:03d}"
-                        
-                        # Check if this name already exists elsewhere
-                        exists_elsewhere = False
-                        for existing_name in all_existing_mat:
-                            if existing_name == expected_name and existing_name != match.name:
-                                exists_elsewhere = True
-                                break
-                        
-                        if not exists_elsewhere:
-                            break
-                        
-                        match_counter += 1
-                    
-                    if match.name != expected_name:
-                        SafeLogger.log(f"Renaming {match.name} to {expected_name}")
-                        
-                        # Update the database directly
-                        frappe.db.sql("""
-                            UPDATE `tabDownstream Field Update Match`
-                            SET name = %s
-                            WHERE name = %s
-                        """, (expected_name, match.name))
-                    
-                    match_counter += 1
-            
-            frappe.db.commit()
-            SafeLogger.log(f"Child items renumbered for {doc.name}")
-    
+            except Exception as e:
+                SafeLogger.log_exception(f"Error fixing match {match.name}", e)
+        
+        frappe.db.commit()
+        
+        return {
+            "success": True,
+            "message": f"Fixed {len(items)} items and {len(matches)} matches"
+        }
+        
     except Exception as e:
-        SafeLogger.log_exception(f"Error renumbering child items", e)
+        SafeLogger.log_exception("Error in manual fix of existing child names", e)
+        return {"success": False, "error": str(e)}
+
 
 # ---------------------------------------------------------
-# IDENTIFIER AUTO-GENERATION
+# IDENTIFIER AUTO-GENERATION - FIXED VERSION
 # ---------------------------------------------------------
 
 def generate_rule_identifier(item):
-    """
-    Generate rule identifier in DFI format: DFI-001, DFI-002, etc.
-    This should match the child row name.
-    Now checks across entire database for uniqueness.
-    """
-    if item.rule_identifier and item.rule_identifier.startswith("DFI-"):
-        return item.rule_identifier  # never regenerate if already in DFI format
-    
-    # First try to use the item's name if it's in DFI format
-    if hasattr(item, 'name') and item.name and item.name.startswith("DFI-"):
-        try:
-            num_part = item.name.split("-")[1]
-            if num_part.isdigit():
-                return f"DFI-{int(num_part):03d}"
-        except:
-            pass
-    
-    # Generate new identifier based on database-wide next number
-    used_numbers = []
-    
-    # Get all existing DFI names from database
-    existing_names = frappe.get_all(
-        "Downstream Field Update Item",
-        filters={"name": ["like", "DFI-%"]},
-        pluck="name"
-    )
-    
-    # Extract numbers
-    for name in existing_names:
-        try:
-            if name.startswith("DFI-"):
-                num_part = name.split("-")[1]
-                if num_part.isdigit():
-                    used_numbers.append(int(num_part))
-        except:
-            pass
-    
-    # Find next available number
-    if not used_numbers:
-        next_number = 1
-    else:
-        next_number = max(used_numbers) + 1
-    
-    # Check for uniqueness
-    while True:
-        candidate = f"DFI-{next_number:03d}"
-        exists = frappe.db.exists("Downstream Field Update Item", candidate)
-        
-        if not exists:
-            return candidate
-        
-        next_number += 1
+    # NEVER generate names here
+    if item.name:
+        return item.name
+    return item.rule_identifier
 
 
 def generate_match_identifier(match):
@@ -422,7 +144,7 @@ def generate_match_identifier(match):
         try:
             num_part = match.name.split("-")[1]
             if num_part.isdigit():
-                return f"Match-{int(num_part):03d}"
+                return f"Match-{int(num_part):05d}"  # 5 digits for consistency
         except:
             pass
     
@@ -441,8 +163,11 @@ def generate_match_identifier(match):
     identifier = " ".join(parts)
     
     if not identifier:
-        # Use short hash if no fields
-        identifier = f"Match {match.get('name', '')[:8]}"
+        # Use the MAT name if available
+        if hasattr(match, 'name') and match.name:
+            identifier = f"Match {match.name}"
+        else:
+            identifier = "Match"
     
     return identifier.strip()
 
@@ -450,7 +175,7 @@ def generate_match_identifier(match):
 def update_identifiers_on_save(doc, method=None):
     """
     Hook to auto-generate identifiers when Downstream Field Updates is saved
-    This runs AFTER child names are assigned
+    SAFE: Only updates identifiers, never touches names
     """
     try:
         SafeLogger.log(f"Updating identifiers for {doc.doctype} {doc.name}")
@@ -467,15 +192,10 @@ def update_identifiers_on_save(doc, method=None):
                 elif not item.rule_identifier.startswith("DFI-"):
                     # Fix existing identifiers that aren't in DFI format
                     if item.name and item.name.startswith("DFI-"):
-                        try:
-                            num_part = item.name.split("-")[1]
-                            if num_part.isdigit():
-                                item.rule_identifier = f"DFI-{int(num_part):03d}"
-                                SafeLogger.log(
-                                    f"Fixed rule identifier: {item.rule_identifier}"
-                                )
-                        except:
-                            pass
+                        item.rule_identifier = item.name
+                        SafeLogger.log(
+                            f"Fixed rule identifier: {item.rule_identifier}"
+                        )
 
         # ---- MATCH IDENTIFIERS (CAN BE REGENERATED) ----
         if hasattr(doc, "downstream_field_update_match"):
@@ -494,30 +214,6 @@ def update_identifiers_on_save(doc, method=None):
         )
 
 
-def before_save_downstream_item(doc, method=None):
-    """
-    Hook for Downstream Field Update Item before_save
-    Ensures rule_identifier is set before saving
-    """
-    try:
-        if doc.doctype == "Downstream Field Update Item":
-            # Ensure the name is set first
-            if not doc.name:
-                set_downstream_item_name(doc)
-            
-            # Ensure rule_identifier is set and matches the name
-            if not doc.rule_identifier and doc.name and doc.name.startswith("DFI-"):
-                doc.rule_identifier = doc.name
-                SafeLogger.log(f"Set rule_identifier for {doc.name}: {doc.rule_identifier}")
-            elif doc.rule_identifier and not doc.rule_identifier.startswith("DFI-") and doc.name and doc.name.startswith("DFI-"):
-                # Fix incorrect rule_identifier format
-                doc.rule_identifier = doc.name
-                SafeLogger.log(f"Fixed rule_identifier for {doc.name}: {doc.rule_identifier}")
-    
-    except Exception as e:
-        SafeLogger.log_exception(f"Error in before_save_downstream_item", e)
-
-
 def validate_downstream_item(doc, method=None):
     """
     Hook for Downstream Field Update Item validate
@@ -525,28 +221,19 @@ def validate_downstream_item(doc, method=None):
     """
     try:
         if doc.doctype == "Downstream Field Update Item":
-            # Make sure rule_identifier is in DFI format
+            # Make sure rule_identifier is in DFI format if we have a DFI name
             if doc.rule_identifier and not doc.rule_identifier.startswith("DFI-"):
                 if doc.name and doc.name.startswith("DFI-"):
                     doc.rule_identifier = doc.name
                     SafeLogger.log(f"Corrected rule_identifier during validate: {doc.rule_identifier}")
+            
+            # Ensure rule_identifier exists if we have a name
+            if doc.name and doc.name.startswith("DFI-") and not doc.rule_identifier:
+                doc.rule_identifier = doc.name
+                SafeLogger.log(f"Added missing rule_identifier during validate: {doc.rule_identifier}")
     
     except Exception as e:
         SafeLogger.log_exception(f"Error in validate_downstream_item", e)
-
-
-def before_save_downstream_match(doc, method=None):
-    """
-    Hook for Downstream Field Update Match before_save
-    """
-    try:
-        if doc.doctype == "Downstream Field Update Match":
-            # Ensure the name is set
-            if not doc.name:
-                set_downstream_match_name(doc)
-    
-    except Exception as e:
-        SafeLogger.log_exception(f"Error in before_save_downstream_match", e)
 
 
 def validate_downstream_match(doc, method=None):
@@ -562,8 +249,9 @@ def validate_downstream_match(doc, method=None):
     except Exception as e:
         SafeLogger.log_exception(f"Error in validate_downstream_match", e)
 
+
 # ---------------------------------------------------------
-# SAFE LOGGING UTILITY (NO RECURSION)
+# SAFE LOGGING UTILITY WITH DETAILED UPDATE LOGS
 # ---------------------------------------------------------
 
 class SafeLogger:
@@ -643,6 +331,40 @@ class SafeLogger:
         # Frappe logger
         try:
             frappe.logger("downstream_sync").error(log_message)
+        except:
+            pass
+    
+    @staticmethod
+    def log_update_summary(source_doctype, source_name, source_field, old_value, new_value,
+                            target_doctype, target_name, target_field, rule_identifier=None):
+        """Log a detailed update summary in a human-readable format"""
+        timestamp = now()
+        
+        # Build the summary message
+        summary = f"Downstream Sync: Updated {target_field} in {target_doctype} {target_name}"
+        
+        # Add details
+        details = f"""
+        Source: {source_doctype} {source_name}
+        Field Changed: {source_field} ({old_value} → {new_value})
+        Target: {target_doctype} {target_name}
+        Field Updated: {target_field}
+        Rule: {rule_identifier or 'N/A'}
+        Time: {timestamp}
+        """
+        
+        # Create final log message
+        log_message = f"[DOWNSTREAM SYNC] {summary}{details}"
+        
+        # Print to console
+        print(log_message)
+        
+        # Write to file
+        SafeLogger.write_to_file(log_message)
+        
+        # Also log to frappe logger
+        try:
+            frappe.logger("downstream_sync").info(f"{summary} | Source: {source_doctype}.{source_field} | Target: {target_doctype}.{target_field}")
         except:
             pass
 
@@ -793,7 +515,7 @@ def process_parent(doc):
             
             if is_submitted or (old_doc and current_value != old_value):
                 SafeLogger.log(f"Parent field changed: {field} = {old_value} -> {current_value}")
-                execute_rule(rule, doc, new_value=current_value, parent_doc=doc)
+                execute_rule(rule, doc, new_value=current_value, old_value=old_value, parent_doc=doc)
         
         # Process child tables (only for submitted docs or when child changes)
         if is_submitted or old_doc:
@@ -839,7 +561,7 @@ def process_child_table(parent_doc, fieldname, child_doctype, old_parent_doc):
                 
                 if current_value != old_value:
                     SafeLogger.log(f"Child field changed: {current_row.doctype}.{field} = {old_value} -> {current_value}")
-                    execute_rule(rule, current_row, new_value=current_value, parent_doc=parent_doc)
+                    execute_rule(rule, current_row, new_value=current_value, old_value=old_value, parent_doc=parent_doc)
                     
     except Exception as e:
         SafeLogger.log_exception(f"Error processing child table {child_doctype}", e)
@@ -882,24 +604,25 @@ def process_child(doc):
             
             if current_value != old_value:
                 SafeLogger.log(f"Child field changed: {doc.doctype}.{field} = {old_value} -> {current_value}")
-                execute_rule(rule, doc, new_value=current_value, parent_doc=parent_doc)
+                execute_rule(rule, doc, new_value=current_value, old_value=old_value, parent_doc=parent_doc)
                 
     except Exception as e:
         SafeLogger.log_exception(f"Error in process_child for {doc.doctype} {doc.name}", e)
 
 # ---------------------------------------------------------
-# Rule Execution - GENERIC
+# Rule Execution - GENERIC WITH DETAILED LOGGING
 # ---------------------------------------------------------
 
-def execute_rule(rule, source_row, new_value, parent_doc=None):
+def execute_rule(rule, source_row, new_value, old_value=None, parent_doc=None):
     """
-    Applies rule to target doctype
+    Applies rule to target doctype with detailed logging
     """
     try:
         SafeLogger.log(f"Executing rule: {rule['source_doctype']}.{rule['from_field']} -> {rule['to_doctype']}.{rule['update_field']}", {
             "rule_name": rule["rule_name"],
             "rule_identifier": rule.get("rule_identifier", "No Identifier"),
             "new_value": new_value,
+            "old_value": old_value,
             "source_row": source_row.name
         })
         
@@ -908,7 +631,6 @@ def execute_rule(rule, source_row, new_value, parent_doc=None):
             return
         
         # Check if this is a child-to-child rule
-        # It's child-to-child if BOTH source and target are child doctypes
         source_is_child = is_child_doctype(rule["source_doctype"])
         target_is_child = is_child_doctype(rule["to_doctype"])
         
@@ -926,16 +648,42 @@ def execute_rule(rule, source_row, new_value, parent_doc=None):
         
         # CHILD-TO-CHILD RULE (with matching)
         if is_child_to_child:
-            execute_child_to_child_rule(rule, source_row, new_value, parent_doc)
+            updated_targets = execute_child_to_child_rule(rule, source_row, new_value, old_value, parent_doc)
+            # Log summary for each updated target
+            for target_info in updated_targets:
+                SafeLogger.log_update_summary(
+                    source_doctype=rule["source_doctype"],
+                    source_name=getattr(source_row, 'name', 'Unknown'),
+                    source_field=rule["from_field"],
+                    old_value=old_value,
+                    new_value=new_value,
+                    target_doctype=rule["to_doctype"],
+                    target_name=target_info.get("name", "Unknown"),
+                    target_field=rule["update_field"],
+                    rule_identifier=rule.get("rule_identifier")
+                )
         
         # SIMPLE RULE (parent-to-parent or child-to-parent)
         else:
-            execute_simple_rule(rule, source_row, new_value)
+            updated_count = execute_simple_rule(rule, source_row, new_value, old_value)
+            if updated_count > 0:
+                # For simple rules, we don't have specific target names, but we can log the update
+                summary_message = f"Downstream Sync: Updated {rule['update_field']} in {rule['to_doctype']}"
+                details = f"""
+                Source: {rule['source_doctype']} {getattr(source_row, 'name', 'Unknown')}
+                Field Changed: {rule['from_field']} ({old_value} → {new_value})
+                Target: {rule['to_doctype']}
+                Field Updated: {rule['update_field']}
+                Documents Affected: {updated_count}
+                Rule: {rule.get('rule_identifier', 'N/A')}
+                Time: {now()}
+                """
+                SafeLogger.log(f"[DOWNSTREAM SYNC] {summary_message}{details}")
             
     except Exception as e:
         SafeLogger.log_exception(f"Error executing rule {rule.get('rule_identifier', rule.get('rule_name', 'unknown'))}", e)
 
-def execute_simple_rule(rule, source_row, new_value):
+def execute_simple_rule(rule, source_row, new_value, old_value=None):
     """
     Execute simple parent-to-parent or child-to-parent rule
     """
@@ -944,7 +692,7 @@ def execute_simple_rule(rule, source_row, new_value):
     
     if not link_value:
         SafeLogger.log(f"No link value determined for rule {rule.get('rule_identifier', rule['rule_name'])}")
-        return
+        return 0
     
     SafeLogger.log(f"Linking with value: {link_value}", {
         "source_row_name": source_row.name,
@@ -952,6 +700,25 @@ def execute_simple_rule(rule, source_row, new_value):
         "link_field": rule["link_field"]
     })
     
+    # First, get the target document names that will be affected
+    get_targets_sql = f"""
+        SELECT name, `{rule['update_field']}` as current_value
+        FROM `tab{rule['to_doctype']}`
+        WHERE `{rule['link_field']}` = %s
+        AND docstatus < 2
+    """
+    
+    target_docs = frappe.db.sql(get_targets_sql, link_value, as_dict=True)
+    
+    if not target_docs:
+        SafeLogger.log(f"No target documents found for {rule['link_field']} = {link_value}")
+        return 0
+    
+    # Log what we're about to update
+    for target in target_docs:
+        SafeLogger.log(f"Will update {rule['to_doctype']} {target.name}: {rule['update_field']} from {target.current_value} to {new_value}")
+    
+    # Execute the update
     sql = f"""
         UPDATE `tab{rule['to_doctype']}`
         SET `{rule['update_field']}` = %s
@@ -962,7 +729,7 @@ def execute_simple_rule(rule, source_row, new_value):
     SafeLogger.log(f"Executing SQL: {sql}", {"link_value": link_value, "new_value": new_value})
     
     try:
-        result = frappe.db.sql(sql, (new_value, link_value))
+        frappe.db.sql(sql, (new_value, link_value))
         frappe.db.commit()
         
         # Check affected rows
@@ -983,33 +750,38 @@ def execute_simple_rule(rule, source_row, new_value):
         
         if affected > 0:
             SafeLogger.log(
-            f"🔄 Triggering generic cascade for {rule['to_doctype']}"
-                )
-            trigger_generic_downstream_cascade(
-            target_doctype=rule["to_doctype"],
-            link_field=rule["link_field"],
-            link_value=link_value
+                f"🔄 Triggering generic cascade for {rule['to_doctype']}"
             )
-
+            trigger_generic_downstream_cascade(
+                target_doctype=rule["to_doctype"],
+                link_field=rule["link_field"],
+                link_value=link_value
+            )
+        
+        return affected
         
     except Exception as e:
         SafeLogger.log_exception(f"SQL Error in simple rule", e)
+        return 0
 
-def execute_child_to_child_rule(rule, source_row, new_value, parent_doc):
+def execute_child_to_child_rule(rule, source_row, new_value, old_value=None, parent_doc=None):
     """
     Execute child-to-child rule with matching
+    Returns list of updated target documents
     """
+    updated_targets = []
+    
     # Get match rules
     matches = get_match_rules(rule["rule_name"])
     if not matches:
         SafeLogger.log(f"No match rules for child-to-child rule {rule.get('rule_identifier', rule['rule_name'])}")
-        return
+        return updated_targets
     
     # Get candidate rows
     candidates = get_candidate_rows(rule, source_row, parent_doc)
     if not candidates:
         SafeLogger.log(f"No candidates found for {rule['to_doctype']}")
-        return
+        return updated_targets
     
     SafeLogger.log(f"Found {len(candidates)} candidates for child-to-child rule")
     
@@ -1027,17 +799,28 @@ def execute_child_to_child_rule(rule, source_row, new_value, parent_doc):
             continue
             
         if all_match(matches, source_row, candidate, parent_doc):
+            # Get current value before update for logging
+            current_value = candidate.get(rule["update_field"])
+            
             sql = f"""
                 UPDATE `tab{rule['to_doctype']}`
                 SET `{rule['update_field']}` = %s
                 WHERE name = %s
             """
             
-            SafeLogger.log(f"Updating {rule['to_doctype']} record: {candidate_name} with value: {new_value}")
+            SafeLogger.log(f"Updating {rule['to_doctype']} record: {candidate_name} with value: {new_value} (was: {current_value})")
             
             try:
                 frappe.db.sql(sql, (new_value, candidate_name))
                 updated_count += 1
+                
+                # Add to updated targets list for summary logging
+                updated_targets.append({
+                    "name": candidate_name,
+                    "old_value": current_value,
+                    "new_value": new_value
+                })
+                
                 SafeLogger.log(f"Updated candidate {candidate_name}")
             except Exception as e:
                 SafeLogger.log_exception(f"Error updating candidate {candidate_name}", e)
@@ -1047,6 +830,8 @@ def execute_child_to_child_rule(rule, source_row, new_value, parent_doc):
         SafeLogger.log(f"Committed {updated_count} updates to {rule['to_doctype']}")
     else:
         SafeLogger.log(f"No rows matched conditions for update")
+    
+    return updated_targets
 
 # ---------------------------------------------------------
 # Helper Functions
@@ -1376,6 +1161,7 @@ def get_match_rules(rule_name):
 def regenerate_all_identifiers():
     """
     Regenerate identifiers for all Downstream Field Updates documents
+    MANUAL FUNCTION - For admin use only
     """
     try:
         all_docs = frappe.get_all("Downstream Field Updates", pluck="name")
@@ -1423,6 +1209,7 @@ def regenerate_all_identifiers():
 def update_identifiers_for_doc(docname):
     """
     Update identifiers for a specific document
+    MANUAL FUNCTION - For admin use only
     """
     try:
         doc = frappe.get_doc("Downstream Field Updates", docname)
@@ -1572,106 +1359,18 @@ def trigger_generic_downstream_cascade(target_doctype, link_field, link_value):
 
 
 # ---------------------------------------------------------
-# UTILITY FUNCTION TO FIX EXISTING RECORDS
+# ADMIN UTILITIES WITH SAFETY GUARDS
 # ---------------------------------------------------------
-
-@frappe.whitelist()
-def fix_existing_child_names():
-    """
-    Fix naming series for existing child records
-    Run this once to convert all hash names to proper naming series
-    """
-    try:
-        SafeLogger.log("Starting to fix existing child names...")
-        
-        # Fix Downstream Field Update Items
-        items = frappe.get_all(
-            "Downstream Field Update Item",
-            filters={"name": ["not like", "DFI-%"]},
-            fields=["name", "parent"]
-        )
-        
-        for item in items:
-            try:
-                # Get parent to maintain sequence
-                parent_items = frappe.get_all(
-                    "Downstream Field Update Item",
-                    filters={"parent": item.parent},
-                    order_by="creation",
-                    fields=["name"]
-                )
-                
-                # Find position of this item
-                for idx, parent_item in enumerate(parent_items, 1):
-                    if parent_item.name == item.name:
-                        new_name = f"DFI-{idx:03d}"
-                        
-                        # Update in database - also update rule_identifier
-                        frappe.db.sql("""
-                            UPDATE `tabDownstream Field Update Item`
-                            SET name = %s, rule_identifier = %s
-                            WHERE name = %s
-                        """, (new_name, new_name, item.name))
-                        
-                        SafeLogger.log(f"Renamed {item.name} to {new_name}")
-                        break
-                        
-            except Exception as e:
-                SafeLogger.log_exception(f"Error fixing item {item.name}", e)
-        
-        # Fix Downstream Field Update Matches
-        matches = frappe.get_all(
-            "Downstream Field Update Match",
-            filters={"name": ["not like", "MAT-%"]},
-            fields=["name", "parent"]
-        )
-        
-        for match in matches:
-            try:
-                # Get parent to maintain sequence
-                parent_matches = frappe.get_all(
-                    "Downstream Field Update Match",
-                    filters={"parent": match.parent},
-                    order_by="creation",
-                    fields=["name"]
-                )
-                
-                # Find position of this match
-                for idx, parent_match in enumerate(parent_matches, 1):
-                    if parent_match.name == match.name:
-                        new_name = f"MAT-{idx:03d}"
-                        
-                        # Update in database
-                        frappe.db.sql("""
-                            UPDATE `tabDownstream Field Update Match`
-                            SET name = %s
-                            WHERE name = %s
-                        """, (new_name, match.name))
-                        
-                        SafeLogger.log(f"Renamed {match.name} to {new_name}")
-                        break
-                        
-            except Exception as e:
-                SafeLogger.log_exception(f"Error fixing match {match.name}", e)
-        
-        frappe.db.commit()
-        
-        return {
-            "success": True,
-            "message": f"Fixed {len(items)} items and {len(matches)} matches"
-        }
-        
-    except Exception as e:
-        SafeLogger.log_exception("Error fixing existing child names", e)
-        return {"success": False, "error": str(e)}
-
 
 @frappe.whitelist()
 def check_and_fix_identifiers(docname=None):
     """
-    Check and fix identifiers for a document
-    Can be called from UI or console
+    MANUAL ADMIN FUNCTION - Check and fix identifiers for documents
+    RESTRICTED to developer mode only
     """
+    if not frappe.conf.developer_mode:
+        frappe.throw("This operation is restricted to developer mode for maintenance")
+    
     try:
         if docname:
             # Fix specific document
@@ -1682,18 +1381,19 @@ def check_and_fix_identifiers(docname=None):
             # Fix Downstream Field Update Items
             if hasattr(doc, 'downstream_document_update_items'):
                 for item in doc.downstream_document_update_items:
-                    # Ensure name is in DFI format
+                    # Ensure name is in DFI format (only if missing)
                     if not item.name or not item.name.startswith("DFI-"):
-                        # Need to assign a name first
-                        assign_child_names(doc)
-                        break
+                        # Generate new name (admin override only)
+                        item.name = make_autoname("DFI-.#####")
+                        item.rule_identifier = item.name
+                        rule_count += 1
+                        SafeLogger.log(f"Generated missing name: {item.name}")
                     
                     # Ensure rule_identifier matches name
-                    if item.name.startswith("DFI-"):
-                        expected_identifier = item.name
-                        if item.rule_identifier != expected_identifier:
-                            item.rule_identifier = expected_identifier
-                            rule_count += 1
+                    elif item.name.startswith("DFI-") and item.rule_identifier != item.name:
+                        item.rule_identifier = item.name
+                        rule_count += 1
+                        SafeLogger.log(f"Synchronized rule identifier: {item.rule_identifier}")
             
             if rule_count > 0:
                 doc.save(ignore_permissions=True)
@@ -1732,10 +1432,37 @@ def check_and_fix_identifiers(docname=None):
         return {"success": False, "error": str(e)}
 
 
+@frappe.whitelist()
+def migrate_to_production_pattern():
+    """
+    ONE-TIME MIGRATION FUNCTION - Run after deploying new code
+    RESTRICTED to developer mode only
+    """
+    if not frappe.conf.developer_mode:
+        frappe.throw("This operation is restricted to developer mode for maintenance")
+    
+    try:
+        SafeLogger.log("Starting migration to production pattern...")
+        
+        # First fix any existing hash names
+        fix_missing_child_names()
+        
+        # Then update all identifiers
+        regenerate_all_identifiers()
+        
+        return {
+            "success": True,
+            "message": "Migration completed successfully. All records now use proper atomic naming."
+        }
+        
+    except Exception as e:
+        SafeLogger.log_exception("Error in migrate_to_production_pattern", e)
+        return {"success": False, "error": str(e)}
+
 # ---------------------------------------------------------
 # INITIALIZATION
 # ---------------------------------------------------------
 
 # This ensures the module is properly loaded
 if __name__ == "__main__":
-    SafeLogger.log("Downstream Sync module loaded successfully")
+    SafeLogger.log("Downstream Sync module loaded successfully (Production-safe pattern)")
